@@ -36,14 +36,13 @@ describe('商城页（P-01..P-04）', () => {
     expect(root.textContent).not.toMatch(/¥|元/);
   });
 
-  it.each([
-    ['P-02 验证码', TID.shop.sms, 'sms'],
-    ['P-03 ChatGPT 会员', TID.shop.subscriptions, 'subscriptions'],
-    ['P-04 静态住宅 IP', TID.shop.ip, 'ip'],
-  ])('%s：点了在右侧浏览器打开对应的商城页', async (_name, testid, item) => {
+  const opensShop = (testid: string, item: string) => async () => {
     const fake = fakeApi();
     await mount(fake);
     $(testid)!.click();
     expect(fake.calls.filter(c => c.channel === 'shop:open').map(c => c.args)).toEqual([{ item }]);
-  });
+  };
+  it('P-02 验证码：点了在右侧浏览器打开对应的商城页', opensShop(TID.shop.sms, 'sms'));
+  it('P-03 ChatGPT 会员：点了在右侧浏览器打开对应的商城页', opensShop(TID.shop.subscriptions, 'subscriptions'));
+  it('P-04 静态住宅 IP：点了在右侧浏览器打开对应的商城页', opensShop(TID.shop.ip, 'ip'));
 });

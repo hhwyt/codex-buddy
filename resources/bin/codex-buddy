@@ -1,0 +1,5 @@
+#!/bin/sh
+# codex-buddy: CodexBuddy's command line for the user's AI (see ~/.codexbuddy/skill/SKILL.md). It runs CodexBuddy itself
+# on its own codex-buddy script; nothing else is accepted.
+APP="$(cd "$(dirname "$0")/../../.." && pwd -P)"
+exec "$APP/Contents/MacOS/CodexBuddy" --run-script "$APP/Contents/Resources/app.asar/dist/cli/codex-buddy.js" "$@"

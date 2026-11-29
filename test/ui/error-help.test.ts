@@ -99,6 +99,16 @@ describe('E-01 报错处都有去社群咨询，没有退出/稍后/先不了/�
     for (const w of FORBIDDEN) expect(visibleText(box)).not.toContain(w);
   });
 
+  it('O-05 引导安装没装好：故障屏的「去社群咨询」发出去社群页的事件（社群页见 E-02）', async () => {
+    renderOnboarding({ api: fakeApi({ 'install:run': { ok: false, reason: '没装好' } }).api, root: document.body, go: () => {} });
+    await settle();
+    const help = vi.fn();
+    window.addEventListener('codexbuddy:help', help);
+    $(TID.onboarding.root)!.querySelector<HTMLElement>(`[data-testid="${TID.help}"]`)!.click();
+    window.removeEventListener('codexbuddy:help', help);
+    expect(help).toHaveBeenCalledTimes(1);
+  });
+
   it('E-01 出错提示条', () => {
     const el = toast('有个文件正被占用', { error: true });
     expect(el.classList.contains('error')).toBe(true);

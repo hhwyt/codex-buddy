@@ -18,6 +18,7 @@ import { sandboxClone, sandboxPlatform, sandboxZh } from '../../electron/platfor
 import { sandboxPaths } from '../../electron/platform/sandbox';
 import type { CloneInfo, Clone, ZhLauncher } from '../../electron/platform/types';
 import type { BrowserDriver, KeyOutcome, Vendor } from '../../electron/vendors/types';
+import { appAlive, NO_BROWSER, runCli, stepRecorder, table } from '../../electron/cli/codex-buddy';
 
 const FAKE_CODEX = path.join(__dirname, '..', 'fakes', 'fake-codex.mjs');
 const bundled = validateRemote(fs.readFileSync(path.join(__dirname, '..', '..', 'remote', 'config.json'), 'utf8'))!;
@@ -748,7 +749,7 @@ describe('security, community, update, restore', () => {
       expect(await b.h['install:run'](undefined as never)).toMatchObject({ ok: false, kind: 'version-required' });
     });
 
-    test('当前版本低于 minVersion：app:state 和事件都报要升级；Windows 给 Windows 的下载地址', async () => {
+    test('F-03 当前版本低于 minVersion：app:state 和事件都报要升级；Windows 给 Windows 的下载地址', async () => {
       fetchText = async () => withMin('0.2.0');
       const b = build();
       await b.svc.startup();
@@ -1222,3 +1223,158 @@ describe('转发服务与分身目录', () => {
     // 模拟重启：新实例有自己的内存，upgradeSkipped 不保留，又要求升级
     expect((await build({ os: 'win' }).h['app:state'](undefined as never)).upgradeRequired).not.toBeNull();
   });
+
+describe('codex-buddy 命令行', () => {
+  /** Runs one command on the services build() made, like app.ts does; the window is open while appOpen is true */
+  const cli = async (b: ReturnType<typeof build>, argv: string[], appOpen = false) => {
+    const out: string[] = [];
+    const steps = stepRecorder();
+    const svc = { ...b.svc, handlers: b.svc.handlers };
+    // The command line's services emit through the recorder (app.ts passes steps.emit as the services' emit)
+    const emitted = events.length;
+    const code = await runCli(argv, svc, {
+      out: t => out.push(t), appRunning: () => appOpen,
+      steps: { emit: steps.emit, take: () => { for (const e of events.slice(emitted)) steps.emit(e.event, e.payload); return steps.take(); } },
+    });
+    const text = out.join('\n');
+    return { code, text, last: text.trim().split('\n').at(-1)! };
+  };
+
+  test('Q-01 status 输出一张表，最后一行是结论；没装、没选、待重启、正常各一句', async () => {
+    const b = build();
+    expect(await cli(b, ['status'])).toMatchObject({ code: 1, last: '结论：还没装 Codex，运行 codex-buddy install' });
+    await installed_(b);
+    const none = await cli(b, ['status']);
+    expect(none).toMatchObject({ code: 1, last: '结论：还没选模型，运行 codex-buddy use 看能切哪几家' });
+    expect(none.text).toMatch(/^Codex\s+已装好$/m);
+    expect(none.text).toMatch(/^zhipu\s+智谱\s+没登录过$/m);
+    expect((await b.h['switch:start']({ vendor: 'zhipu' })).ok).toBe(true);
+    const ok = await cli(b, ['status']);
+    expect(ok.code).toBe(0);
+    expect(ok.last).toBe('结论：正在用 智谱，可以打开 ChatGPT 用了');
+    expect(ok.text).toMatch(/^正在用\s+智谱 · \S+$/m);
+    expect(ok.text).toMatch(/^界面\s+英文原版$/m);
+    expect(ok.text).toMatch(/^zhipu\s+智谱\s+sk-••••\S{4}\s+← 正在用$/m);
+    // ChatGPT open while the settings changed → 待重启
+    fs.writeFileSync(path.join(root, 'fake-codex-running'), '1');
+    expect((await b.h['switch:start']({ vendor: 'deepseek' })).ok).toBe(true);
+    const pending = await cli(b, ['status']);
+    expect(pending.text).toMatch(/^待重启\s+是，重启 ChatGPT 后生效$/m);
+    expect(pending.text).toMatch(/已装好，ChatGPT 开着/);
+    expect(pending.last).toBe('结论：设置改过了，重启 ChatGPT 后生效：先问用户，同意后运行 codex-buddy restart --yes');
+    expect(table([['正在用', 'x', 'a'], ['Codex', 'yy']])).toBe('正在用  x   a\nCodex   yy');
+  });
+
+  test('Q-01 status：断网或要强制升级时结论先说这个', async () => {
+    fetchText = async () => { throw new Error('offline'); };
+    expect((await cli(build(), ['status'])).last).toBe('结论：连不上网，CodexBuddy 要联网才能用');
+    fetchText = async () => JSON.stringify({ ...bundled, minVersion: '0.2.0', latest: { ...bundled.latest, version: '0.3.0' } });
+    expect(await cli(build(), ['status'])).toMatchObject({ code: 1, last: '结论：要先升级 CodexBuddy 到 0.3.0：请用户打开 CodexBuddy 点「立即升级」' });
+  });
+
+  test('Q-02 install、use、fix、lang、restart、restore、log 走和界面同一套服务，步骤打勾', async () => {
+    const b = build();
+    const inst = await cli(b, ['install']);
+    expect(inst).toMatchObject({ code: 0, last: '结论：Codex 装好了，下一步 codex-buddy use <厂商>' });
+    expect(inst.text).toMatch(/✓/);
+    const list = await cli(b, ['use']);
+    expect(list).toMatchObject({ code: 0, last: '结论：选一家，运行 codex-buddy use <厂商>（第一列）' });
+    expect(list.text.split('\n').filter(l => /^(deepseek|zhipu|kimi|qwen|minimax|hunyuan|openai)\s/.test(l))).toHaveLength(7);
+    expect((await cli(b, ['use', 'nope'])).code).toBe(2);
+    // Never scanned in: only the user can, in the window
+    const before = events.length;
+    const fresh = await cli(b, ['use', 'deepseek']);
+    expect(fresh).toMatchObject({ code: 1, last: '结论：请用户打开 CodexBuddy，点「DeepSeek」这张卡扫码；之后就能用 codex-buddy use deepseek 切换' });
+    expect(events.slice(before).some(e => e.event === 'step')).toBe(false);
+    // Scanned in once in the window, then the command line switches (by id or by name)
+    expect((await b.h['switch:start']({ vendor: 'deepseek' })).ok).toBe(true);
+    expect((await b.h['switch:start']({ vendor: 'zhipu' })).ok).toBe(true);
+    const sw = await cli(b, ['use', 'DeepSeek']);
+    expect(sw.code).toBe(0);
+    expect(sw.text).toMatch(/^已保存\s+✓$/m);
+    expect(sw.last).toBe('结论：已切到 DeepSeek，打开 ChatGPT 就能用（codex-buddy restart 会打开它）');
+    expect(readActiveVendor(b)).toBe('deepseek');
+    expect((await cli(b, ['use', 'deepseek'])).last).toBe('结论：已切到 DeepSeek');
+    // OpenAI official needs no key: `codex login` in the system browser
+    expect((await cli(b, ['use', 'openai'])).code).toBe(0);
+    expect((await cli(b, ['fix'])).last).toBe('结论：修好了');
+    expect((await cli(b, ['lang', 'xx'])).code).toBe(2);
+    expect((await cli(b, ['lang', 'zh'])).last).toBe('结论：已换成汉化版，打开 ChatGPT 就能用（codex-buddy restart 会打开它）');
+    expect((await cli(b, ['restart'])).last).toBe('结论：已打开 ChatGPT');
+    fs.writeFileSync(path.join(root, 'fake-codex-running'), '1');
+    expect((await cli(b, ['lang', 'en'])).last).toBe('结论：已换成英文原版。ChatGPT 正开着，重启后生效：先问用户，同意后运行 codex-buddy restart --yes');
+    expect((await cli(b, ['restart'])).last).toBe('结论：先问用户，同意后运行 codex-buddy restart --yes');
+    expect(await cli(b, ['restart', '--yes'])).toMatchObject({ code: 0, last: '结论：已重启 ChatGPT' });
+    const log = await cli(b, ['log']);
+    expect(log.text).toContain('switch deepseek: ok');
+    expect(log.last).toMatch(/^结论：以上是最近 \d+ 行日志，Key 已打码$/);
+    const plan = await cli(b, ['restore']);
+    expect(plan).toMatchObject({ code: 1, last: '结论：先把上面几件事告诉用户，同意后运行 codex-buddy restore --yes' });
+    expect(plan.text).toContain('一键还原会做这些事');
+    fs.rmSync(path.join(root, 'fake-codex-running'));
+    expect(await cli(b, ['restore', '--yes'])).toMatchObject({ code: 0, last: '结论：已还原，聊天记录保留' });
+    expect((await cli(b, [])).code).toBe(2);
+    expect((await cli(b, ['log'])).code).toBe(0);
+  });
+
+  test('Q-02 切换和修复失败时，结论说下一步怎么办', async () => {
+    expect(await cli(build({ env: env({ CODEXBUDDY_FAKE_INSTALL: 'fail' }) }), ['install'])).toMatchObject({ code: 1, last: '结论：没装好：下载没成功，检查一下网络再试' });
+    const b = build();
+    await installed_(b);
+    expect((await cli(b, ['fix'])).last).toBe('结论：没修好：还没有选模型');
+    expect((await b.h['switch:start']({ vendor: 'deepseek' })).ok).toBe(true);
+    // OpenAI official: the user does not finish `codex login` in the system browser
+    scenario('login-fail');
+    expect((await cli(b, ['use', 'openai'])).last).toBe('结论：没切换成功：没有登录 OpenAI');
+    vi.spyOn(b.platform.fs, 'writeText').mockImplementationOnce(() => { throw new Error('disk full'); });
+    expect((await cli(b, ['fix'])).last).toMatch(/^结论：没修好：/);
+    scenario('ok');
+    zhSupported = false;
+    expect((await cli(b, ['lang', 'zh'])).last).toBe('结论：没换成：这个版本的 Codex 暂时不能汉化，先用英文');
+    vi.spyOn(b.platform, 'restartCodex').mockRejectedValue(new Error('no'));
+    fs.writeFileSync(path.join(root, 'fake-codex-running'), '1');
+    expect((await cli(b, ['restart', '--yes'])).last).toBe('结论：没能重启 ChatGPT。配置已保存，重启后生效。');
+    expect((await cli(b, ['restore', '--yes'])).last).toBe('结论：没还原完：先退出 Codex 再还原');
+    fs.rmSync(path.join(b.paths.buddyDir, 'install.log'));
+    expect((await cli(b, ['log'])).last).toBe('结论：还没有日志');
+    vi.spyOn(b.platform, 'findCodex').mockResolvedValue(null);
+    expect((await cli(b, ['use', 'deepseek'])).last).toBe('结论：没找到 Codex，运行 codex-buddy install');
+    expect((await cli(b, ['fix'])).last).toBe('结论：没找到 Codex，运行 codex-buddy install');
+  });
+
+  test('Q-03 CodexBuddy 窗口开着时，改设置的命令不执行；只看的命令照常', async () => {
+    const b = build();
+    await installed_(b);
+    for (const argv of [['install'], ['use', 'zhipu'], ['fix'], ['lang', 'zh'], ['restore', '--yes']]) {
+      expect(await cli(b, argv, true)).toMatchObject({ code: 1, last: '结论：先请用户退出 CodexBuddy，再运行这条命令' });
+    }
+    expect((await cli(b, ['status'], true)).last).not.toContain('退出 CodexBuddy');
+    expect((await cli(b, ['use'], true)).code).toBe(0);
+    expect((await cli(b, ['restore'], true)).last).toContain('restore --yes');
+    expect(readActiveVendor(b)).toBeNull();
+    expect(appAlive('123', 1, () => true)).toBe(true);
+    expect(appAlive('123', 123, () => true)).toBe(false);
+    expect(appAlive('123', 1, () => false)).toBe(false);
+    expect(appAlive(null, 1, () => true)).toBe(false);
+    expect(appAlive('junk', 1, () => true)).toBe(false);
+  });
+
+  test('Q-04 命令行没有右侧浏览器：要登录的一步当作关掉了，什么都不改；步骤记录只留每步最后的样子', async () => {
+    expect(await NO_BROWSER.waitForUrl(() => true, 1000)).toBe(false);
+    expect(NO_BROWSER.url()).toBe('');
+    await NO_BROWSER.open('https://x', { mode: 'pip' });
+    NO_BROWSER.setMode('expanded');
+    NO_BROWSER.close();
+    expect(await NO_BROWSER.hasCookie('https://x', 'a')).toBe(false);
+    await expect(NO_BROWSER.evaluate('1')).rejects.toThrow('no browser');
+    await expect(NO_BROWSER.waitForResponse(/x/, 1)).rejects.toThrow('no browser');
+    const r = stepRecorder();
+    r.emit('wallet', {});
+    r.emit('step', { flow: 'switch', id: 'save', state: 'start', text: '保存' });
+    r.emit('step', { flow: 'switch', id: 'save', state: 'done', text: '已保存' });
+    expect(r.take()).toEqual([{ id: 'save', state: 'done', text: '已保存' }]);
+    expect(r.take()).toEqual([]);
+  });
+});
+
+const readActiveVendor = (b: ReturnType<typeof build>) => (b.svc.state().active);

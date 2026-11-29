@@ -35,6 +35,8 @@ export function setConfig(lines: string[], top: Record<string, string | null>, t
     kept.push(line);
   }
   while (kept.length && kept[0] === '') kept.shift();
+  // The blank line before a replaced table is not kept: the new table brings its own (re-switching adds nothing)
+  while (kept.length && kept[kept.length - 1] === '') kept.pop();
   const head = Object.keys(top).sort().map(k => top[k]).filter((l): l is string => !!l);
   const tail = Object.keys(tables).sort().flatMap(name => (tables[name] ? ['', `[${name}]`, ...tables[name]!] : []));
   return [...head, ...(head.length && kept.length ? [''] : []), ...kept, ...tail];

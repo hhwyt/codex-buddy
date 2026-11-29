@@ -68,6 +68,14 @@ describe('switchVendor', () => {
     }
   });
 
+  test('M-02 同一家再切一次，config.toml 一个字节都不变（不会每次多一行空行）', async () => {
+    const { fs, deps } = setup();
+    expect((await switchVendor(req('deepseek'), deps)).ok).toBe(true);
+    const once = fs.readText(`${HOME}/config.toml`);
+    expect((await switchVendor(req('deepseek'), deps)).ok).toBe(true);
+    expect(fs.readText(`${HOME}/config.toml`)).toBe(once);
+  });
+
   test('M-24 从一家切到另一家，上一家的表和模型都去掉', async () => {
     const { fs, deps } = setup();
     await switchVendor(req('zhipu'), deps);

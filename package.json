@@ -58,6 +58,16 @@
       "onlyLoadAppFromAsar": true,
       "enableCookieEncryption": true
     },
+    "extraResources": [
+      {
+        "from": "resources/bin",
+        "to": "bin"
+      },
+      {
+        "from": "resources/skill",
+        "to": "skill"
+      }
+    ],
     "asarUnpack": [
       "scripts/vendor/codex.ps1"
     ],

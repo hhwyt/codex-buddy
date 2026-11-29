@@ -24,7 +24,9 @@ import { aesCipher, loadDataKey } from './main/cipher';
 import { registerIpc, sendEvent } from './main/ipc';
 import type { ConnectionView } from './main/ipc-contract';
 import { connections, defaultAllowedHosts, guardedFetch, githubInstallerUrl, installNetGuard, readBytes } from './main/net';
-import { createServices, VERSION_CHECK_INTERVAL_MS } from './main/services';
+import { createServices, VERSION_CHECK_INTERVAL_MS, type ServiceDeps } from './main/services';
+import { installSkill, skillDir } from './main/skill';
+import { appAlive, NO_BROWSER, runCli, stepRecorder } from './cli/codex-buddy';
 import { createMainWindow } from './main/window';
 import { pickPlatform } from './platform';
 import { createMacClone, runCommand } from './platform/clone-mac';
@@ -47,7 +49,12 @@ let win: BrowserWindow | null = null;
 // replaces ELECTRON_RUN_AS_NODE (the runAsNode fuse is now off), so only these files, by absolute path, are
 // accepted: zh-runner.js (汉化), fake-codex.mjs (sandbox fake Codex) and bridge-daemon.js (转发服务). Anything else exits 2. No window, no
 // single-instance lock, no hardening switches, and the script is free to keep the process alive while it waits.
-const runScriptIndex = process.argv.indexOf('--run-script');
+// The one exception is this build's own dist/cli/codex-buddy.js (resources/bin/codex-buddy wraps it, Q-01): the
+// command line runs the window's services here, with the window's hardening, and no window.
+const CLI_SCRIPT = path.join(__dirname, 'cli', 'codex-buddy.js');
+const cliAt = process.argv.indexOf('--run-script');
+const cliMode = cliAt !== -1 && path.resolve(String(process.argv[cliAt + 1])) === CLI_SCRIPT;
+const runScriptIndex = cliMode ? -1 : cliAt;
 if (runScriptIndex !== -1) {
   const script = process.argv[runScriptIndex + 1];
   const allowedScripts = new Set(['zh-runner.js', 'fake-codex.mjs', 'bridge-daemon.js']);
@@ -115,13 +122,13 @@ function buildPlatform(): { platform: Platform; clone: Clone; zh: ZhLauncher } {
   return { platform, clone, zh };
 }
 
-async function main(): Promise<void> {
+/** The services behind every IPC channel, for the window and for the command line (which has no right-side browser) */
+async function buildServices(browser: ServiceDeps['browser'], emit: ServiceDeps['emit']) {
   const { platform, clone, zh } = buildPlatform();
   const endpoints = parseEndpoints(process.env.CODEXBUDDY_ENDPOINTS);
   const providers = PROVIDERS.map(p => withEndpoints(p, endpoints));
   const vendors = vendorsWith(endpoints);
   const upstreams: Record<string, string> = {};
-  let network: NetworkGate;
   // Chat-only vendors go through the bridge service, a process of its own that keeps running after CodexBuddy quits
   // (D-01). It is started here and at login; tests and sandboxes use a free port and never touch the login items
   const buddyDir = platform.paths.buddyDir;
@@ -131,7 +138,8 @@ async function main(): Promise<void> {
   let bridgeUrl: string;
   try {
     bridgeUrl = await ensureBridge({ buddyDir, version: app.getVersion(), spawn: () => spawnBridgeDaemon(buddyDir, sandbox ? 0 : undefined), kill });
-    void autostart.install().catch(() => undefined);
+    // The window keeps the login item; the command line leaves it alone
+    if (!cliMode) void autostart.install().catch(() => undefined);
   } catch {
     // The service would not start (blocked by security software…): bridge inside CodexBuddy as before, so the switch
     // still works while CodexBuddy is open
@@ -152,14 +160,13 @@ async function main(): Promise<void> {
   const bundled = validateRemote(platform.fs.readText(path.join(__dirname, '..', 'remote', 'config.json')) ?? '');
   if (!bundled) throw new Error('remote/config.json is broken');
 
-  const rb = createRightBrowser(() => electronViewHost(win!, { loopbackHttp: testMode }), s => sendEvent(win, 'browser', s));
   const toView = (r: { host: string; allowed: boolean; at: number }): ConnectionView => ({ host: r.host, allowed: r.allowed, at: r.at });
   const connectionViews = () => { const c = connections(); return { app: c.app.map(toView), web: c.web.map(toView) }; };
 
   const assetUrls = new Map<string, string>();
   const services = createServices({
     demoInstall: os === 'win' && process.argv.includes('--demo-mode'),
-    platform, clone, zh, providers, vendors, browser: rb, cipher,
+    platform, clone, zh, providers, vendors, browser, cipher,
     bridge: {
       baseUrlFor: (vendor, upstream) => { upstreams[vendor] = upstream; registerUpstream(buddyDir, vendor, upstream); return `${bridgeUrl}/${encodeURIComponent(vendor)}/v1`; },
       isBridgeUrl: url => url.startsWith(bridgeUrl),
@@ -202,7 +209,7 @@ async function main(): Promise<void> {
     // Test mode signs the fake config server's copy with the test key (test/fakes/remote-test-key.mjs)
     remotePublicKey: (testMode && process.env.CODEXBUDDY_REMOTE_KEY) || REMOTE_CONFIG_PUBLIC_KEY,
     now: () => Date.now(),
-    emit: (event, payload) => sendEvent(win, event, payload),
+    emit,
     openExternal,
     clearBrowserData: () => session.fromPartition(BROWSER_PARTITION).clearStorageData(),
     connections: connectionViews,
@@ -228,8 +235,22 @@ async function main(): Promise<void> {
     },
   });
 
+  // A vendor added under 「其他厂商」 (M-19) is allowed once its base URL is in use
+  installNetGuard(() => [...defaultAllowedHosts(providers), ...Object.values(endpoints.vendors).map(u => new URL(u!).host), ...Object.values(upstreams).map(u => new URL(u).host)],
+    () => sendEvent(win, 'connections', connectionViews()));
+  return { services, platform, endpoints, vendors };
+}
+
+async function main(): Promise<void> {
+  const rb = createRightBrowser(() => electronViewHost(win!, { loopbackHttp: testMode }), s => sendEvent(win, 'browser', s));
+  const { services, platform, endpoints, vendors } = await buildServices(rb, (event, payload) => sendEvent(win, event, payload));
+  installSkill(app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources'), skillDir(platform.paths.home));
+  // Q-03: the command line waits for the window to close before it changes settings
+  const pidFile = path.join(platform.paths.buddyDir, 'app.pid');
+  platform.fs.writeText(pidFile, String(process.pid));
+  app.on('will-quit', () => { try { nfs.rmSync(pidFile, { force: true }); } catch { /* gone */ } });
   let started = false;
-  network = new NetworkGate(
+  const network: NetworkGate = new NetworkGate(
     () => checkInternet(guardedFetch as typeof fetch, testMode ? endpoints.remoteConfig.map(url => new URL('/network-check', url).href) : undefined),
     state => {
       sendEvent(win, 'network', state);
@@ -245,10 +266,6 @@ async function main(): Promise<void> {
     if (!(await network.allows(channel))) return false;
     return versionChannels.has(channel) || await services.versionAllowed() || 'version-required';
   }, services.log);
-  // A vendor added under 「其他厂商」 (M-19) is allowed once its base URL is in use
-  installNetGuard(() => [...defaultAllowedHosts(providers), ...Object.values(endpoints.vendors).map(u => new URL(u!).host), ...Object.values(upstreams).map(u => new URL(u).host)],
-    () => sendEvent(win, 'connections', connectionViews()));
-
   win = createMainWindow(os, { offscreen: testMode, devTools: allowDebug });
   win.on('closed', () => { win = null; });
   if (sandbox && !testMode && process.env.CODEXBUDDY_LOGIN_WINDOWS === '1') {
@@ -285,6 +302,20 @@ if (runScriptIndex !== -1) {
   // --run-script was handled at the top: the script may still be running, so start nothing here.
 }
 // The Windows login item (bridge-service.ts runValue): start the bridge service and quit, no window
+else if (cliMode) {
+  if (process.platform === 'darwin') app.dock?.hide();
+  app.on('window-all-closed', () => { /* no window */ });
+  const steps = stepRecorder();
+  app.whenReady().then(async () => {
+    const { services, platform } = await buildServices(NO_BROWSER, steps.emit);
+    const out: string[] = [];
+    const code = await runCli(process.argv.slice(cliAt + 2), services, {
+      out: t => { out.push(t); }, steps,
+      appRunning: () => appAlive(platform.fs.readText(path.join(platform.paths.buddyDir, 'app.pid')), process.pid, pid => { try { process.kill(pid, 0); return true; } catch { return false; } }),
+    });
+    process.stdout.write(`${out.join('\n')}\n`, () => app.exit(code));
+  }).catch(e => { process.stderr.write(`${String(e)}\n`, () => app.exit(1)); });
+}
 else if (process.argv.includes(BRIDGE_FLAG)) { spawnBridgeDaemon(pickPlatform().paths.buddyDir); app.exit(0); }
 else if (!app.requestSingleInstanceLock()) app.quit();
 else {

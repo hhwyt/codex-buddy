@@ -1,3 +1,17 @@
+> 命令行和 skill 开发授权（2026-11-28）：站主在姊妹产品 ClaudeBuddy 的会话里说，要支持图形界面、命令行和 skill 三种用法，README 面向用户给一段提示词让 AI 下载安装 App 和 skill，面向开发者给一段提示词让 AI 下载并配好开发环境；原话「搞完之后，你新建一个会话，然后把之前那个 Codex Body 那个项目也这么搞一下，主要就是改进一下它的 Readme，然后支持命令行和 Skill」。命令行的名字不缩写。不改 App 窗口里的界面。
+>
+> App 自带命令行 `codex-buddy`，和窗口用同一套服务（`electron/main/services.ts`），给用户的 AI 用：看状态、装 Codex、切到登录过的厂商、一键修复、汉化版 / 英文原版、重启 ChatGPT、一键还原、看日志。扫码登录、充值只能用户在 App 里做；重启 ChatGPT 和一键还原要加 `--yes`，由 AI 先问过用户。App 每次启动把 skill 写到 `~/.codexbuddy/skill`，别的 AI 链接进自己的 skill 目录就会用 `codex-buddy`。
+
+| 编号 | 命令行、skill 和 README 验收 | 层 |
+|---|---|---|
+| Q-01 | `codex-buddy` 随 App 装在 resources/bin（Mac 是 shell，Windows 是 .cmd），用 App 自己跑 `dist/cli/codex-buddy.js`；子命令 status、install、use、fix、lang、restart、restore、log；输出一张表，最后一行「结论：…」；退出码 0 做完、1 没做成、2 用法错；status 依次报断网或要升级、没装 Codex、没选模型、待重启、正在用哪家 | L1、L2、真机 |
+| Q-02 | install、use、fix、lang、restart、restore、log 调的是窗口同一个服务，步骤打勾；use 只切在 App 里登录过的厂商，没登录过就请用户在 App 里点那张卡扫码；restart 在 ChatGPT 开着时要 `--yes`，没开着就打开；restore 不带 `--yes` 只列出会做的事 | L2、真机 |
+| Q-03 | CodexBuddy 窗口开着时，改设置的命令（install、use 某家、fix、lang、restore --yes）不执行，结论是先请用户退出 CodexBuddy；status、log、不带参数的 use、不带 `--yes` 的 restore 照常 | L1、L2 |
+| Q-04 | 命令行没有右侧浏览器，要登录的一步当作关掉了，什么都不改；输出里 Key 只有后四位 | L1、L2 |
+| Q-05 | App 每次启动把 resources/skill 写到 `~/.codexbuddy/skill`（Windows `%USERPROFILE%\.codexbuddy\skill`），旧的整个换掉；SKILL.md 写了每条命令、两处安装位置和要遵守的规矩 | L1 |
+| Q-06 | README.md 和 README.zh-CN.md 开头写三种用法（图形界面、命令行、skill）；「安装」一节给用户一段提示词，让 AI 按「For AI agents · Install / 给 AI 看 · 安装」装 App、链接 skill | L1 |
+| Q-07 | 「开发」一节给开发者一段提示词，让 AI 按「For AI agents · Develop / 给 AI 看 · 开发」clone、装依赖、跑通测试、启动开发版；「给 AI 看」写清步骤和规矩（不碰 Key、要用户点的让用户点、`--yes` 先问、失败就停） | L1 |
+
 > Key 轮换开发授权（2026-11-26）：站主看过 [Key 一键轮换](key-rotate.html#v3) 三版原型后原话「第 3 版」，随后「直接开搞吧，改完直接 push。看完这些 push，然后做一个普通发布。」「在我的 Mac 电脑上测通吧，然后你可以在我的 Mac 电脑上直接把我的 Deepseek 的 Key 给换掉。」「你这个为成功的测试标准，然后记到，记到我们的测试代码覆盖率要保证 85% 以上」；之后补充：「CodexBuddy 换 key 后，应该就要有点击重启的选项，跟切换是一样的。这个也支持一下」
 >
 > 卡片正面的「换」改成换新 Key 并作废旧 Key，过程在一个弹窗里，三个圆圈和切换模型弹窗同一套。Key 怀疑泄露时用。成功标准：在站主的 Mac 上把真的 DeepSeek Key 换掉，新 Key 能用，旧 Key 被 DeepSeek 拒绝；测试覆盖率保持 85% 以上。
