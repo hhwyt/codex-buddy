@@ -2,6 +2,8 @@
 
 [English](README.md) | **简体中文**
 
+[![下载 Windows 版](https://img.shields.io/badge/-%E4%B8%8B%E8%BD%BD%20Windows%20%E7%89%88-0078D4?style=for-the-badge)](https://github.com/hhwyt/codex-buddy-releases/releases/download/v26.11.8/CodexBuddy-Setup-26.11.8.exe) [![下载 Mac 版](https://img.shields.io/badge/-%E4%B8%8B%E8%BD%BD%20Mac%20%E7%89%88-18191F?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/hhwyt/codex-buddy-releases/releases/download/v26.11.8/CodexBuddy-26.11.8.dmg)
+
 ## 三种用法
 
 | 用法 | 适合谁 | 怎么用 |

@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+[![Download for Windows](https://img.shields.io/badge/-Download%20for%20Windows-0078D4?style=for-the-badge)](https://github.com/hhwyt/codex-buddy-releases/releases/download/v26.11.8/CodexBuddy-Setup-26.11.8.exe) [![Download for Mac](https://img.shields.io/badge/-Download%20for%20Mac-18191F?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/hhwyt/codex-buddy-releases/releases/download/v26.11.8/CodexBuddy-26.11.8.dmg)
+
 ## Three ways to use it
 
 | Way | For | How |

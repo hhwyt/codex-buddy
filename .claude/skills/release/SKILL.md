@@ -39,6 +39,7 @@ npm run dist:mac
 ```
 
 - `release/` 里要同时有 `CodexBuddy-Setup-<版本>.exe` 和 `CodexBuddy-<版本>.dmg`。
+- 把 `README.md` 和 `README.zh-CN.md` 顶部两个下载按钮里的版本号（链接 `releases/download/v<版本>/...`）改成新版本。
 - 提交版本号改动，推送 main（提交信息 `Release <版本>`）。
 - 签名私钥从环境变量 `CODEXBUDDY_SIGNING_KEY` 或默认路径读（见 `scripts/sign-remote-config.mjs`），不要打印。
 
