@@ -15,7 +15,7 @@ import { validateRemote } from './core/remote';
 import { REMOTE_CONFIG_PUBLIC_KEY } from './core/remote-key';
 import { startBridge } from './main/bridge-server';
 import { readUpstreams } from './main/bridge-daemon';
-import { BRIDGE_FLAG, ensureBridge, macAutostart, noAutostart, registerUpstream, removeBridge, stopBridge, winAutostart, type Autostart, type LaunchSpec } from './main/bridge-service';
+import { BRIDGE_FLAG, ensureBridge, macOpenWindowCommand, macAutostart, noAutostart, registerUpstream, removeBridge, stopBridge, winAutostart, type Autostart, type LaunchSpec } from './main/bridge-service';
 import { GH_CANDIDATES, ghStar } from './main/star-verify';
 import { BROWSER_PARTITION, browserHandlers, createRightBrowser, electronViewHost, openLoginWindows } from './main/browser';
 import { debugSwitchesIn, debuggable, removeTestEnvironment } from './main/hardening';
@@ -60,6 +60,15 @@ if (runScriptIndex !== -1) {
   const allowedScripts = new Set(['zh-runner.js', 'fake-codex.mjs', 'bridge-daemon.js']);
   if (typeof script !== 'string' || !path.isAbsolute(script) || !allowedScripts.has(path.basename(script))) process.exit(2);
   if (process.platform === 'darwin') app.dock?.hide();
+  // Clicking CodexBuddy while only this process runs reopens it (bridge-service.ts macOpenWindowCommand): step aside and
+  // open the real window. Not for the sandbox fake Codex, and not unpackaged (no .app of our own to open).
+  if (process.platform === 'darwin' && app.isPackaged && path.basename(script) !== 'fake-codex.mjs') {
+    app.on('activate', () => {
+      app.hide();
+      const [cmd, args] = macOpenWindowCommand(process.execPath);
+      spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+    });
+  }
   // node mode handed the script argv = [execPath, script, ...args]; zh-runner reads argv[2] (zh.json), fake-codex
   // reads argv.slice(2). Rebuild that shape before require.
   process.argv = [process.execPath, script, ...process.argv.slice(runScriptIndex + 2)];

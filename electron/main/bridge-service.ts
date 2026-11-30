@@ -27,6 +27,14 @@ export interface BridgeServiceDeps {
   startMs?: number;
 }
 
+/** macOS takes a windowless --run-script process (the bridge service, 汉化) for the running CodexBuddy, because it is the
+ *  same program: clicking CodexBuddy then only brings that process to the front (menu bar, no window). It hands the
+ *  click on by opening a new CodexBuddy, which shows the window, or hands it to the one already open (single-instance
+ *  lock). execPath is <bundle>.app/Contents/MacOS/CodexBuddy. */
+export function macOpenWindowCommand(execPath: string): [string, string[]] {
+  return ['/usr/bin/open', ['-n', path.posix.resolve(execPath, '..', '..', '..')]];
+}
+
 const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 /** The running service's address (http://127.0.0.1:<port>); starts or replaces it when needed */
