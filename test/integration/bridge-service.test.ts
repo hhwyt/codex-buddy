@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { bridgeStateFile, bridgeUpstreamsFile, BRIDGE_NAME, probeBridge, readUpstreams, runBridgeDaemon, upstreamAllowed, type RunningBridge } from '../../electron/main/bridge-daemon';
-import { BRIDGE_FLAG, ensureBridge, launchAgentFile, launchAgentPlist, macAutostart, registerUpstream, removeBridge, RUN_KEY, RUN_VALUE, runValue, stopBridge, winAutostart } from '../../electron/main/bridge-service';
+import { BRIDGE_FLAG, ensureBridge, launchAgentFile, launchAgentPlist, macAutostart, macOpenWindowCommand, registerUpstream, removeBridge, RUN_KEY, RUN_VALUE, runValue, stopBridge, winAutostart } from '../../electron/main/bridge-service';
 
 let dir: string;
 const running: RunningBridge[] = [];
@@ -188,5 +188,11 @@ describe('开机启动和一键还原', () => {
     expect(fs.existsSync(bridgeStateFile(dir))).toBe(false);
     expect(fs.existsSync(bridgeUpstreamsFile(dir))).toBe(false);
     void b;
+  });
+});
+
+describe('Mac 上只有转发服务在跑时点 CodexBuddy', () => {
+  test('另开一个 CodexBuddy（open -n 整个 .app），由它出窗口', () => {
+    expect(macOpenWindowCommand('/Applications/CodexBuddy.app/Contents/MacOS/CodexBuddy')).toEqual(['/usr/bin/open', ['-n', '/Applications/CodexBuddy.app']]);
   });
 });
