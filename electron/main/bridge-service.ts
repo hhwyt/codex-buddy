@@ -32,7 +32,7 @@ export interface BridgeServiceDeps {
  *  click on by opening a new CodexBuddy, which shows the window, or hands it to the one already open (single-instance
  *  lock). execPath is <bundle>.app/Contents/MacOS/CodexBuddy. */
 export function macOpenWindowCommand(execPath: string): [string, string[]] {
-  return ['/usr/bin/open', ['-n', path.resolve(execPath, '..', '..', '..')]];
+  return ['/usr/bin/open', ['-n', path.posix.resolve(execPath, '..', '..', '..')]];
 }
 
 const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
