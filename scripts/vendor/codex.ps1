@@ -1,4 +1,4 @@
-# Codex one-command installer (Windows): installs the official Codex app, creates a Zhipu API key after a
+﻿# Codex one-command installer (Windows): installs the official Codex app, creates a Zhipu API key after a
 # WeChat QR login, and wires Codex to Zhipu's free model.
 # Usage (PowerShell): irm https://cdn.jsdelivr.net/gh/hhwyt/codex-buddy@main/scripts/vendor/codex.ps1 | iex
 # It only: downloads and verifies the official Codex package (China mirror, falling back to the Microsoft Store),
@@ -649,9 +649,13 @@ try {
     foreach ($p in Get-CodexProcesses $appDir) { taskkill.exe /F /T /PID $p.ProcessId 2>&1 | Out-Null }
     for ($i = 0; $i -lt 20 -and (Get-CodexProcesses $appDir); $i++) { Start-Sleep -Milliseconds 500 }
   }
-  # A free port picked by the system; Chromium binds DevTools to 127.0.0.1 only
+  # A free port picked by the system; Chromium binds DevTools to 127.0.0.1 only.
+  # Chromium 136+/Owl blocks --remote-debugging-port on the default user-data-dir, so use a dedicated profile dir
+  # under $Dir while keeping CODEX_HOME (%USERPROFILE%\.codex) shared with the original app
+  $zhUserDataDir = Join-Path $Dir 'zh-user-data'
+  New-Item -ItemType Directory -Force $zhUserDataDir | Out-Null
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $listener.Start(); $port = $listener.LocalEndpoint.Port; $listener.Stop()
-  $codexProcessId = [CodexActivator]::Activate($appUserModelId, "--remote-debugging-port=$port --lang=zh-CN")
+  $codexProcessId = [CodexActivator]::Activate($appUserModelId, "--user-data-dir=`"$zhUserDataDir`" --remote-debugging-address=127.0.0.1 --remote-debugging-port=$port --lang=zh-CN")
   Log "codex $($package.Version) started: pid=$codexProcessId port=$port"
   $browserUrl = $null
   for ($i = 0; $i -lt 300 -and -not $browserUrl; $i++) {

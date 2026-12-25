@@ -358,6 +358,7 @@ test('M-21 Windows 重启只结束商店安装目录下的主窗口，排除分�
     expect(STOP_CODEX_PS).toContain("$_.Name -ieq 'ChatGPT.exe'");
     expect(STOP_CODEX_PS).toContain('StartsWith($appDir');
     expect(STOP_CODEX_PS).toContain('--(user-data-dir|type)');
+    expect(STOP_CODEX_PS).toContain('zh-user-data');
     expect(STOP_CODEX_PS).toContain('CloseMainWindow');
     expect(b.killed).toEqual([]);
     expect(b.launched).toEqual([['explorer.exe', ['shell:AppsFolder\\OpenAI.Codex_abc!App']]]);

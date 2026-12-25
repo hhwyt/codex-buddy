@@ -60,8 +60,8 @@ export function createNodeWinShell(exes = { powershell: 'powershell.exe', taskki
   };
 }
 
-/** Main desktop process only: clones have --user-data-dir; renderers have --type. */
-const MAIN_CODEX_PROCESS = `$_.ExecutablePath -and $_.Name -ieq 'ChatGPT.exe' -and $_.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId -and $_.ExecutablePath.StartsWith($appDir, [StringComparison]::OrdinalIgnoreCase) -and $_.CommandLine -and $_.CommandLine -notmatch '--(user-data-dir|type)(=|\\s)'`;
+/** Main desktop process only: clones have --user-data-dir (except the main 汉化版 zh-user-data); renderers have --type. */
+const MAIN_CODEX_PROCESS = `$_.ExecutablePath -and $_.Name -ieq 'ChatGPT.exe' -and $_.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId -and $_.ExecutablePath.StartsWith($appDir, [StringComparison]::OrdinalIgnoreCase) -and $_.CommandLine -and ($_.CommandLine -notmatch '--(user-data-dir|type)(=|\\s)' -or ($_.CommandLine -notmatch '--type(=|\\s)' -and $_.CommandLine -match 'zh-user-data'))`;
 export const FIND_CODEX_PS = `$p = Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1
 if ($p) {
   $appDir = Join-Path $p.InstallLocation 'app\\'

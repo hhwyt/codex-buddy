@@ -11,7 +11,7 @@ import { sandboxPaths } from '../../electron/platform/sandbox';
 import type { Paths } from '../../electron/platform/types';
 import {
   codexAppPath, createMacZh, isMacCodexRunning, launcherScript, makeBadgedIcon, readCodexApp, realExec, writeZhRunner,
-  ZH_APP_EXECUTABLE, zhStateDir, type Exec, type ZhRunnerConfig,
+  ZH_APP_EXECUTABLE, zhStateDir, zhUserDataDir, type Exec, type ZhRunnerConfig,
 } from '../../electron/platform/zh-mac';
 import { nodeFs } from '../../electron/platform/node-fs';
 import { cdpServer, fakeCodexApp, fakeOpener, hashTree, readRecord, waitFor } from './zh-helpers';
@@ -90,7 +90,14 @@ describe('汉化版 on Mac', () => {
     if (process.platform !== 'win32') expect(fs.statSync(exe).mode & 0o111).not.toBe(0);
     expect(fs.readFileSync(exe, 'utf8')).toContain('--run-script');
     expect(fs.readFileSync(exe, 'utf8')).not.toContain('ELECTRON_RUN_AS_NODE');
-    expect(config()).toMatchObject({ cmd: '/usr/bin/open', args: ['-a', app, '--args'], version: '26.1027.61615', stateDir: zhStateDir(paths.buddyDir) });
+    expect(config()).toMatchObject({
+      cmd: '/usr/bin/open',
+      args: ['-a', app, '--args', `--user-data-dir=${zhUserDataDir(paths.buddyDir)}`],
+      env: { CODEX_ELECTRON_USER_DATA_PATH: zhUserDataDir(paths.buddyDir) },
+      version: '26.1027.61615',
+      stateDir: zhStateDir(paths.buddyDir),
+    });
+    expect(fs.existsSync(zhUserDataDir(paths.buddyDir))).toBe(true);
     expect(fs.readFileSync(path.join(resources(), 'zh-runner.js'), 'utf8')).toContain('enable_i18n');
     if (isMac) {
       const icon = fs.readFileSync(path.join(resources(), 'AppIcon.icns'));
@@ -153,11 +160,16 @@ describe('汉化版 on Mac', () => {
     await z.add();
     useFakeOpener({ waitMs: 300 });
     expect(runRunner().status).toBe(0);
-    expect(fs.existsSync(path.join(zhStateDir(paths.buddyDir), 'disabled-26.1027.61615'))).toBe(true);
+    const disabledFile = path.join(zhStateDir(paths.buddyDir), 'disabled-26.1027.61615');
+    expect(fs.existsSync(disabledFile)).toBe(true);
+    expect(fs.readFileSync(disabledFile, 'utf8')).toContain('zh-v2:');
     expect(await z.supported()).toBe(false);
     // Opening again: straight to plain English, no debug port
     expect(runRunner().status).toBe(0);
     expect((await waitFor(() => readRecord(record)[1])).args).toEqual(['-a', app, '--args']);
+    // Legacy pre-Owl disabled marker from 26.11.8 (omitted --user-data-dir) auto-recovers on upgrade
+    fs.writeFileSync(disabledFile, 'devtools port did not answer\n');
+    expect(await z.supported()).toBe(true);
     await z.add();
     expect(await z.supported()).toBe(true);
   });
@@ -216,8 +228,9 @@ describe('汉化版 on Mac', () => {
     expect(opened.args[0]).toBe('--user-data-dir=' + path.join(root, 'ud'));
     expect(opened.args[1]).toBe('--remote-debugging-address=127.0.0.1');
     expect(opened.args[2]).toMatch(/^--remote-debugging-port=\d+$/);
-    // Chinese even on an English system: Codex follows the language Chromium is told (hwy-pc, en-US Windows)
+    // Chinese even on an English system: Codex follows the language Chromium/Cocoa is told
     expect(opened.args[3]).toBe('--lang=zh-CN');
+    if (isMac) expect(opened.args.slice(4, 6)).toEqual(['-AppleLanguages', '(zh-Hans-CN)']);
   });
 });
 

@@ -114,9 +114,13 @@ describe('汉化版 on Windows: running codex.ps1', () => {
     expect((await realPs1Runner('p', spawnError)({})).code).toBe(1);
   });
 
-  test('L-02 codex.ps1 从 asar 外面的解包目录读', () => {
+  test('L-02 codex.ps1 从 asar 外面的解包目录读，且传入非默认 user-data-dir 和 127.0.0.1 调试地址（适配 Owl/Chromium 159）', () => {
     expect(bundledPs1('/A/CodexBuddy/resources/app.asar/dist/platform')).toBe(path.normalize('/A/CodexBuddy/resources/app.asar.unpacked/scripts/vendor/codex.ps1'));
-    expect(fs.existsSync(bundledPs1(path.join(__dirname, '..', '..', 'dist', 'platform')))).toBe(true);
+    const ps1Path = bundledPs1(path.join(__dirname, '..', '..', 'dist', 'platform'));
+    expect(fs.existsSync(ps1Path)).toBe(true);
+    const ps1Text = fs.readFileSync(ps1Path, 'utf8');
+    expect(ps1Text).toContain('--user-data-dir=');
+    expect(ps1Text).toContain('--remote-debugging-address=127.0.0.1');
     expect(typeof realPs1Runner()).toBe('function');
   });
 });

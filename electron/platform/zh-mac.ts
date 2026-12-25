@@ -44,6 +44,7 @@ export interface ZhRunnerConfig {
 
 export const ZH_APP_EXECUTABLE = 'codexbuddy-zh';
 export const zhStateDir = (buddyDir: string) => path.join(buddyDir, 'zh');
+export const zhUserDataDir = (buddyDir: string) => path.join(zhStateDir(buddyDir), 'user-data');
 export const codexAppPath = (appsDir: string) => path.join(appsDir, codexAppName(appsDir));
 
 const plistValue = (plist: string, key: string) =>
@@ -127,6 +128,7 @@ export function createMacZh(platform: Platform, deps: Partial<MacZhDeps> = {}): 
   const app = codexAppPath(paths.appsDir);
   const dest = paths.zhLauncherPath;
   const stateDir = zhStateDir(paths.buddyDir);
+  const userDataDir = zhUserDataDir(paths.buddyDir);
   const remove = (target: string) => guardedRemove(fs, target, paths.protectedRoots());
 
   return {
@@ -134,7 +136,10 @@ export function createMacZh(platform: Platform, deps: Partial<MacZhDeps> = {}): 
 
     supported: async () => {
       const codex = readCodexApp(fs, app);
-      return !!codex && !fs.exists(path.join(stateDir, `disabled-${codex.version}`));
+      if (!codex) return false;
+      const disabled = fs.readText(path.join(stateDir, `disabled-${codex.version}`));
+      // Pre-Owl 26.11.8 runner omitted --user-data-dir and wrote this exact legacy reason; let upgraded CodexBuddy retry
+      return disabled === null || disabled.trim() === 'devtools port did not answer';
     },
 
     add: async () => {
@@ -145,12 +150,16 @@ export function createMacZh(platform: Platform, deps: Partial<MacZhDeps> = {}): 
       const executable = path.join(contents, 'MacOS', ZH_APP_EXECUTABLE);
       // Choosing 汉化版 again means trying again, even if it was turned off for this Codex version
       remove(path.join(stateDir, `disabled-${codex.version}`));
+      fs.mkdirp(userDataDir);
       fs.writeText(path.join(contents, 'Info.plist'), infoPlist('ChatGPT 汉化版', 'app.codexbuddy.zh'));
       fs.writeText(path.join(contents, 'PkgInfo'), 'APPL????');
       const plain = { cmd: '/usr/bin/open', args: ['-a', app] };
+      // Chromium 136+/Owl blocks --remote-debugging-port on the default user-data-dir; use a dedicated profile dir
+      // while keeping CODEX_HOME (~/.codex) shared with the original app
       writeZhRunner(fs, resources, {
-        cmd: plain.cmd, args: [...plain.args, '--args'], version: codex.version, stateDir,
-        runningPattern: macRunningPattern(app),
+        cmd: plain.cmd, args: [...plain.args, '--args', `--user-data-dir=${userDataDir}`],
+        env: { CODEX_ELECTRON_USER_DATA_PATH: userDataDir },
+        version: codex.version, stateDir, runningPattern: macRunningPattern(app),
       });
       fs.writeText(executable, launcherScript(nodeRunner, plain));
       await exec('/bin/chmod', ['755', executable]);
@@ -288,14 +297,15 @@ async function main() {
     log('codex already running: bringing it forward'); start([]); return;
   }
   const port = await freePort();
-  // --lang: Codex follows the system language once the switch is on; an English Windows or macOS would stay English
-  start(['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=' + port, '--lang=zh-CN']);
+  // --lang (Windows) + -AppleLanguages (macOS): Codex follows the app locale once enable_i18n is on; an English OS would stay English
+  const langArgs = process.platform === 'darwin' ? ['--lang=zh-CN', '-AppleLanguages', '(zh-Hans-CN)'] : ['--lang=zh-CN'];
+  start(['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=' + port, ...langArgs]);
   let wsUrl = null;
   const deadline = Date.now() + (config.waitMs || 30000);
   while (!wsUrl && Date.now() < deadline) {
     try { wsUrl = (await (await fetch('http://127.0.0.1:' + port + '/json/version')).json()).webSocketDebuggerUrl; } catch (e) { await sleep(250); }
   }
-  if (!wsUrl) { log('no devtools port: patch off for ' + config.version); fs.writeFileSync(disabled, 'devtools port did not answer\\n'); return; }
+  if (!wsUrl) { log('no devtools port: patch off for ' + config.version); fs.writeFileSync(disabled, 'zh-v2: devtools port did not answer\\n'); return; }
   const socket = new WebSocket(wsUrl);
   let id = 0;
   const send = (method, params, sessionId) => socket.send(JSON.stringify({ id: ++id, method, params: params || {}, ...(sessionId ? { sessionId } : {}) }));

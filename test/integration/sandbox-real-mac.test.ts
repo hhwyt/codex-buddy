@@ -13,6 +13,7 @@ import { CLONE_LAUNCHER, runCommand, type CommandRunner } from '../../electron/p
 import { MAC_CODEX_APP, macPaths, macRunningPattern, realExec, type Exec } from '../../electron/platform/mac';
 import { sandboxPaths, TEST_CODEX_BUNDLE_ID } from '../../electron/platform/sandbox';
 import { realSandboxMac, SANDBOX_CODEX_NAME } from '../../electron/platform/sandbox-real-mac';
+import { zhUserDataDir } from '../../electron/platform/zh-mac';
 
 const onMac = process.platform === 'darwin';
 
@@ -255,7 +256,11 @@ describe.runIf(onMac)('真实 Codex 实测模式（Mac，真工具，假 App）'
     await zh.add();
     expect(paths.zhLauncherPath.startsWith(path.join(sandbox, 'Applications'))).toBe(true);
     const config = JSON.parse(fs.readFileSync(path.join(paths.zhLauncherPath, 'Contents', 'Resources', 'zh.json'), 'utf8'));
-    expect(config).toMatchObject({ cmd: '/usr/bin/open', args: ['-a', copyApp(), '--args'], runningPattern: macRunningPattern(copyApp()) });
+    expect(config).toMatchObject({
+      cmd: '/usr/bin/open',
+      args: ['-a', copyApp(), '--args', `--user-data-dir=${zhUserDataDir(paths.buddyDir)}`],
+      runningPattern: macRunningPattern(copyApp()),
+    });
     await platform.openCodex({ zh: true });
     expect(execs).toContainEqual(['/usr/bin/open', paths.zhLauncherPath]);
   });

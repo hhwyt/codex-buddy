@@ -792,7 +792,7 @@ export function createServices(d: ServiceDeps) {
         }
         emit({ id: 'check', state: 'done', text: '检查 Codex' });
         emit({ id: 'add', state: 'start', text: '加汉化版图标' });
-        if (!(await d.zh.exists())) await d.zh.add();
+        await d.zh.add();
         emit({ id: 'add', state: 'done', text: '加汉化版图标' });
       }
       await d.clone.setZh(on);
